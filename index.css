@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Корень занимает видимую область: --app-h выставляется из visualViewport (клавиатура iOS), запасной вариант — 100dvh. */
+html, body {
+  margin: 0;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
+  background: #000000;
+  color: #e6eaed;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+#root { height: var(--app-h, 100dvh); }
+textarea, input, select { font-size: 16px; } /* iOS не зумит поля при фокусе */
+
+/* Markdown в сообщениях */
+.md > * + * { margin-top: 0.6em; }
+.md p { margin: 0; }
+.md ul, .md ol { padding-left: 1.4em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md blockquote { border-left: 3px solid #3a978a; padding-left: 0.8em; color: #aab3bb; }
+.md a { color: #4fb3a5; text-decoration: underline; }
+.md h1, .md h2, .md h3 { font-weight: 600; }
+.md h1 { font-size: 1.25em; } .md h2 { font-size: 1.15em; } .md h3 { font-size: 1.05em; }
+.md hr { border-color: #2a3036; }
+.md code:not(pre code) { background: #0f0a07; border-radius: 4px; padding: 0.1em 0.35em; font-size: 0.9em; }
+.md pre { background: #0d1117; border-radius: 10px; padding: 0.8em 1em; overflow-x: auto; font-size: 0.85em; }
+.md pre code { background: none; padding: 0; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.md th, .md td { border: 1px solid #2a3036; padding: 0.3em 0.7em; }
+.md th { background: #1a110b; }
+.md img { max-width: 100%; border-radius: 8px; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; }
