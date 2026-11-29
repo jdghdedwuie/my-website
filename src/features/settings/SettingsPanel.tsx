@@ -4,10 +4,12 @@ import { TOOLS } from '@/core/tools';
 import { makeBuildInput } from '@/features/chat/context';
 import { useChatStore } from '@/features/chat/useChatStore';
 import { useLang } from '@/i18n';
+import { startOpenRouterLogin } from '@/lib/openrouterAuth';
 import { effectiveCaps, type Caps } from '@/providers/capabilities';
 import { Button } from '@/ui/button';
 import { Check, Field, Input, Textarea } from '@/ui/input';
 import { Modal } from '@/ui/modal';
+import { ModelPicker } from './ModelPicker';
 import { useSettings, type AppSettings } from './useSettings';
 
 const select =
@@ -55,9 +57,16 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       <Field label="API-ключ (хранится только на этом устройстве)">
         <Input type="password" autoComplete="off" value={form.apiKey} onChange={(e) => set('apiKey', e.target.value)} />
       </Field>
-      <Field label="Модель">
-        <Input placeholder="например, anthropic/claude-sonnet-4" value={form.model} onChange={(e) => set('model', e.target.value)} />
-      </Field>
+      <Button size="sm" onClick={() => void startOpenRouterLogin()}>
+        Войти через OpenRouter (ключ подставится сам)
+      </Button>
+      <ModelPicker
+        baseUrl={form.baseUrl}
+        apiKey={form.apiKey}
+        value={form.model}
+        onChange={(v) => set('model', v)}
+        onPick={(info) => set('capsOverride', info.caps ?? {})}
+      />
 
       <H>Возможности модели</H>
       <p className="text-xs text-ink-500">

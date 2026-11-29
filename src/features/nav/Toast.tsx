@@ -18,7 +18,7 @@ export function Toast() {
               hide();
             }}
           >
-            {t('toast.undo')}
+            {toast.actionLabel ?? t('toast.undo')}
           </Button>
         )}
       </div>

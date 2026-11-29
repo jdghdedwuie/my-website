@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { CharacterRecord } from '@/types';
 import { Avatar } from '@/ui/avatar';
 import { Button } from '@/ui/button';
+import { SpeakButton } from './voice';
 import { Textarea } from '@/ui/input';
 import { Modal } from '@/ui/modal';
 import { useToast } from '@/features/nav/useToast';
@@ -164,6 +165,7 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
               </button>
             </>
           )}
+          {!mine && !streaming && <SpeakButton text={variant.content} />}
           {!streaming && (
             <button className="h-7 w-7 rounded-full bg-ink-800 text-base" disabled={busy} onClick={() => setMenu(true)}>
               ⋯

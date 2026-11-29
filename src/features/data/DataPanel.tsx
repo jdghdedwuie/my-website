@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { exportAll, importAll } from '@/db/export-import';
+import { useSettings } from '@/features/settings/useSettings';
 import { downloadJson } from '@/lib/download';
 import { Button } from '@/ui/button';
 import { Check } from '@/ui/input';
@@ -10,12 +11,15 @@ export function DataPanel({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'replace' | 'merge'>('merge');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const s = useSettings((st) => st.settings);
+  const save = useSettings((st) => st.save);
 
   const doExport = async () => {
     setBusy(true);
     try {
       const snap = await exportAll(secrets);
       downloadJson(`noxe-backup-${new Date().toISOString().slice(0, 10)}.json`, snap);
+      await save({ lastBackupAt: Date.now() });
       setMsg({ ok: true, text: 'Резервная копия сохранена.' });
     } catch (e) {
       setMsg({ ok: false, text: `Не удалось экспортировать: ${e instanceof Error ? e.message : String(e)}` });
@@ -53,6 +57,14 @@ export function DataPanel({ onClose }: { onClose: () => void }) {
       <Button variant="primary" disabled={busy} onClick={() => void doExport()}>
         Экспортировать всё
       </Button>
+      <p className="text-xs text-ink-500">
+        {s.lastBackupAt ? `Последняя копия: ${new Date(s.lastBackupAt).toLocaleString('ru-RU')}` : 'Копий ещё не делали.'}
+      </p>
+      <Check label="Напоминать о копии раз в неделю" checked={s.backupReminder} onChange={(v) => void save({ backupReminder: v })} />
+      <p className="text-xs text-ink-500">
+        Браузер не может сам сохранять файлы по расписанию, поэтому приложение напомнит при открытии, а файл скачивается
+        одним нажатием. Особенно важно на iPhone: данные сайта там иногда стираются.
+      </p>
       <hr className="border-ink-700" />
       <div className="flex gap-2">
         <Button variant={mode === 'merge' ? 'primary' : 'ghost'} onClick={() => setMode('merge')}>

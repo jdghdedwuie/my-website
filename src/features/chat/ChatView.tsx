@@ -12,6 +12,7 @@ import { Button } from '@/ui/button';
 import { Bubble } from './Bubble';
 import { ChatSettings } from './ChatSettings';
 import { SmartInit } from './SmartInit';
+import { MicButton } from './voice';
 import { statusText } from './status';
 import { useChatStore } from './useChatStore';
 
@@ -289,6 +290,7 @@ export function ChatView() {
               }
             }}
           />
+          <MicButton value={draft} onChange={setDraft} lang={s.lang} />
           {generating ? (
             <button
               aria-label={t('chat.stop')}

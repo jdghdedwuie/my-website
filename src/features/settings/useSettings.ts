@@ -24,6 +24,12 @@ export interface AppSettings {
   searchProvider: 'wikipedia' | 'tavily';
   searchLang: string;
   tavilyKey: string;
+  /** Напоминать о резервной копии раз в неделю. */
+  backupReminder: boolean;
+  lastBackupAt: number;
+  /** С какого момента идёт отсчёт недели до первого напоминания. */
+  backupAnchorAt: number;
+  presetsSeeded: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -45,6 +51,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   searchProvider: 'wikipedia',
   searchLang: 'ru',
   tavilyKey: '',
+  backupReminder: true,
+  lastBackupAt: 0,
+  backupAnchorAt: 0,
+  presetsSeeded: false,
 };
 
 interface SettingsState {

@@ -4,7 +4,9 @@ import { db } from '@/db/schema';
 import { importCardFiles } from '@/features/characters/importCards';
 import { useChatStore } from '@/features/chat/useChatStore';
 import { useNav } from '@/features/nav/useNav';
+import { ModelPicker } from '@/features/settings/ModelPicker';
 import { useSettings } from '@/features/settings/useSettings';
+import { startOpenRouterLogin } from '@/lib/openrouterAuth';
 import { cn } from '@/lib/utils';
 import { effectiveCaps } from '@/providers/capabilities';
 import { Avatar } from '@/ui/avatar';
@@ -22,7 +24,8 @@ const PRESETS = [
 export function Onboarding() {
   const { settings, save } = useSettings();
   const setView = useNav((s) => s.setView);
-  const [step, setStep] = useState(0);
+  // Вернулись после входа через OpenRouter — ключ уже есть, сразу к выбору модели.
+  const [step, setStep] = useState(settings.apiKey ? 1 : 0);
   const [form, setForm] = useState({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model });
   const [sel, setSel] = useState<string[]>([]);
   const [err, setErr] = useState('');
@@ -71,6 +74,13 @@ export function Onboarding() {
           <p className="text-sm text-ink-300">
             Приложение работает с любым OpenAI-совместимым API. Ключ хранится только на этом устройстве.
           </p>
+          <Button variant="primary" size="lg" className="w-full" onClick={() => void startOpenRouterLogin()}>
+            Войти через OpenRouter
+          </Button>
+          <p className="text-xs text-ink-500">
+            Откроется OpenRouter: войдите или зарегистрируйтесь, и ключ подставится сам — копировать ничего не нужно. Пароль
+            от OpenRouter приложение не видит. Если вход не сработал, вставьте ключ вручную ниже.
+          </p>
           <div className="flex gap-2">
             {PRESETS.map((p) => (
               <Button key={p.url} size="sm" variant={form.baseUrl === p.url ? 'primary' : 'ghost'} onClick={() => setForm({ ...form, baseUrl: p.url })}>
@@ -88,9 +98,13 @@ export function Onboarding() {
       )}
       {step === 1 && (
         <>
-          <Field label="Название модели">
-            <Input placeholder="например, anthropic/claude-sonnet-4" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-          </Field>
+          <ModelPicker
+            baseUrl={form.baseUrl}
+            apiKey={form.apiKey}
+            value={form.model}
+            onChange={(model) => setForm({ ...form, model })}
+            onPick={(info) => void save({ capsOverride: info.caps ?? {} })}
+          />
           {form.model && (
             <p className="text-sm text-ink-300">
               Определено автоматически: инструменты — {caps.supportsTools ? 'да' : 'нет'}, изображения —{' '}
