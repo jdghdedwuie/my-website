@@ -7,7 +7,7 @@ export function Toast() {
   if (!toast) return null;
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
-      <div className="pointer-events-auto flex items-center gap-3 rounded-xl bg-ink-700 px-4 py-2.5 text-sm text-ink-100 shadow-lg">
+      <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-ink-700 py-2 pl-5 pr-2.5 text-sm text-ink-100 shadow-soft animate-bubble-in">
         <span>{toast.text}</span>
         {toast.undo && (
           <Button

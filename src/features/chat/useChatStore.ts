@@ -7,11 +7,13 @@ import { db } from '@/db/schema';
 import { useSettings } from '@/features/settings/useSettings';
 import { useToast } from '@/features/nav/useToast';
 import { t } from '@/i18n';
+import { holdAwake, releaseAwake } from '@/lib/keepAwake';
+import { nextShown, safeSlice } from '@/lib/smooth';
 import { uid } from '@/lib/uid';
 import { effectiveCaps } from '@/providers/capabilities';
 import { ChatError, toChatError } from '@/providers/openai-compat/errors';
 import { toApiMessages } from '@/providers/openai-compat/messages';
-import { streamChat, type StreamStatus } from '@/providers/openai-compat/stream';
+import { streamChat, type StreamResult, type StreamStatus } from '@/providers/openai-compat/stream';
 import type { ApiMessage } from '@/providers/openai-compat/types';
 import type { CharacterRecord, Chat, Role, ToolStep, Usage, Variant } from '@/types';
 import { emptyCtx, loadCtx, makeBuildInput, type ChatCtx, type Item } from './context';
@@ -107,24 +109,48 @@ export const useChatStore = create<ChatState>((set, get) => {
       }),
     }));
 
-  // Стриминг может приходить десятки раз в секунду — обновляем состояние не чаще раза за кадр.
-  let pending: { id: string; content: string } | null = null;
+  // Плавный вывод: сеть отдаёт текст кусками, а на экран он «подтекает» равномерно, по кадрам (см. lib/smooth).
+  let target = { id: '', text: '' };
+  let shownLen = 0;
   let raf = 0;
+  let lastFrame = 0;
+  const frame = (now: number) => {
+    raf = 0;
+    const dt = lastFrame ? now - lastFrame : 16;
+    lastFrame = now;
+    shownLen = nextShown(shownLen, target.text.length, dt);
+    patchVariant(target.id, { content: safeSlice(target.text, shownLen) });
+    if (shownLen < target.text.length) raf = requestAnimationFrame(frame);
+    else lastFrame = 0;
+  };
   const queueContent = (id: string, content: string) => {
-    pending = { id, content };
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      if (pending) patchVariant(pending.id, { content: pending.content });
-      pending = null;
-    });
+    if (target.id !== id) shownLen = 0;
+    target = { id, text: content };
+    shownLen = Math.min(shownLen, content.length); // текст мог стать короче (повтор после обрыва)
+    if (!raf) raf = requestAnimationFrame(frame);
   };
   const flushContent = () => {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    if (pending) patchVariant(pending.id, { content: pending.content });
-    pending = null;
+    lastFrame = 0;
+    if (target.id) {
+      shownLen = target.text.length;
+      patchVariant(target.id, { content: target.text });
+    }
   };
+  /** Даёт экрану доиграть «хвост» текста (не дольше 1.5 с и не в фоне, где кадры не рисуются), затем показывает всё. */
+  const drainContent = () =>
+    new Promise<void>((resolve) => {
+      const started = Date.now();
+      const check = () => {
+        const done = shownLen >= target.text.length;
+        if (done || document.hidden || Date.now() - started > 1500) {
+          flushContent();
+          resolve();
+        } else setTimeout(check, 40);
+      };
+      check();
+    });
 
   const pushError = async (chatId: string, text: string) => {
     const item = makeItem(chatId, 'system', text, 'error');
@@ -192,6 +218,18 @@ export const useChatStore = create<ChatState>((set, get) => {
     controller = new AbortController();
     const signal = controller.signal;
     set({ generating: true, status: { kind: 'connecting' } });
+    target = { id: '', text: '' };
+    shownLen = 0;
+
+    // iPhone усыпляет свёрнутую страницу и может оборвать соединение. Запоминаем, что страницу сворачивали,
+    // и если ответ оборвался — тихо запрашиваем его заново, а не показываем ошибку.
+    let wasHidden = document.visibilityState === 'hidden';
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') wasHidden = true;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    holdAwake(); // пока генерируется, экран не гаснет
+    let lastSave = 0;
 
     let shown = '';
     let prefix = '';
@@ -210,21 +248,44 @@ export const useChatStore = create<ChatState>((set, get) => {
       for (let round = 0; ; round++) {
         const limitReached = round >= s.toolsMaxIterations;
         const final = specs.length === 0 || limitReached;
-        const res = await streamChat({
-          baseUrl: s.baseUrl,
-          apiKey: s.apiKey,
-          model: s.model,
-          messages: api,
-          params,
-          tools: specs.length ? specs : undefined,
-          toolChoice: limitReached ? 'none' : undefined,
-          signal,
-          onStatus: (st) => set({ status: st }),
-          onDelta: (_d, full) => {
-            shown = prefix + full;
+        const streamRound = async (): Promise<StreamResult> => {
+          for (let recover = 0; ; recover++) {
+            try {
+              const r = await streamChat({
+                baseUrl: s.baseUrl,
+                apiKey: s.apiKey,
+                model: s.model,
+                messages: api,
+                params,
+                tools: specs.length ? specs : undefined,
+                toolChoice: limitReached ? 'none' : undefined,
+                signal,
+                onStatus: (st) => set({ status: st }),
+                onDelta: (_d, full) => {
+                  shown = prefix + full;
+                  queueContent(p.variantId, shown);
+                  // Периодически сохраняем черновик ответа: если iOS выгрузит приложение, текст не потеряется.
+                  const now = Date.now();
+                  if (now - lastSave > 2500) {
+                    lastSave = now;
+                    void db.variants.update(p.variantId, { content: shown });
+                  }
+                },
+              });
+              // У нормального ответа есть finish_reason; если страницу сворачивали, а его нет — поток оборвался тихо.
+              if (!wasHidden || r.finishReason || r.toolCalls?.length) return r;
+              throw new ChatError('network', 'Соединение оборвалось', { retryable: true });
+            } catch (e) {
+              const err = toChatError(e, signal);
+              if (!wasHidden || err.kind === 'aborted' || !err.retryable || recover >= 2) throw err;
+            }
+            wasHidden = false;
+            shown = prefix;
             queueContent(p.variantId, shown);
-          },
-        });
+            set({ status: { kind: 'retry', attempt: recover + 1, delayMs: 0 } });
+          }
+        };
+        const res = await streamRound();
         addUsage(res.usage);
         shown = prefix + res.content;
         if (final || !res.toolCalls?.length) break;
@@ -257,7 +318,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       failure = toChatError(e, signal);
     }
 
-    flushContent();
+    document.removeEventListener('visibilitychange', onVis);
+    releaseAwake();
+    if (failure) flushContent();
+    else await drainContent();
     const aborted = failure?.kind === 'aborted';
     const content = p.group ? stripSpeaker(shown, p.speaker?.name) : shown;
     usage ??= { promptTokens: built.usage.total, completionTokens: countTokens(content) };

@@ -2,7 +2,7 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTML
 import { cn } from '@/lib/utils';
 
 const base =
-  'w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-ink-100 placeholder:text-ink-500 focus:border-tide-500 focus:outline-none';
+  'w-full rounded-xl border border-ink-700 bg-ink-900 px-4 py-2.5 text-ink-100 transition-colors placeholder:text-ink-500 focus:border-tide-500 focus:outline-none';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...p }, ref) => <input ref={ref} className={cn(base, className)} {...p} />,

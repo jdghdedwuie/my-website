@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type { CharacterRecord } from '@/types';
@@ -19,19 +19,29 @@ interface Props {
   streaming: boolean;
   status: GenStatus;
   busy: boolean;
+  /** недавно появившееся сообщение — проигрываем анимацию появления */
+  fresh?: boolean;
 }
 
-export const Bubble = memo(function Bubble({ item, author, isLast, streaming, status, busy }: Props) {
+export const Bubble = memo(function Bubble({ item, author, isLast, streaming, status, busy, fresh }: Props) {
   const { message, variant, siblings } = item;
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const touch = useRef<{ x: number; y: number } | null>(null);
   const store = useChatStore.getState;
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Последний «готовый» текст и высота пузыря: при перегенерации показываем их приглушённо и держим высоту,
+  // чтобы пузырь не схлопывался и всё, что выше, не прыгало.
+  const settled = useRef({ text: '', h: 0 });
+  useLayoutEffect(() => {
+    if (!streaming && variant.content && boxRef.current)
+      settled.current = { text: variant.content, h: boxRef.current.offsetHeight };
+  });
 
   if (message.kind === 'error')
     return (
-      <div className="mx-auto flex max-w-[88%] flex-col items-start gap-2 rounded-lg border border-ember-500/50 bg-ember-500/10 px-3 py-2 text-sm text-ember-500">
+      <div className="mx-auto flex max-w-[88%] flex-col items-start gap-2 rounded-2xl border border-ember-500/50 bg-ember-500/10 px-4 py-3 text-sm text-ember-500">
         <div className="whitespace-pre-wrap">{variant.content}</div>
         {isLast && !busy && (
           <Button size="sm" variant="outline" onClick={() => void store().reply()}>
@@ -57,21 +67,23 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
   };
 
   return (
-    <div className={cn('flex items-end gap-2', mine ? 'justify-end' : 'justify-start')}>
+    <div className={cn('flex items-end gap-2', mine ? 'justify-end' : 'justify-start', fresh && 'animate-bubble-in')}>
       {!mine && author && <Avatar src={author.avatar} name={author.name} size={32} />}
       <div className="max-w-[88%] sm:max-w-[75%]">
         {!mine && author && <div className="mb-0.5 ml-1 text-xs text-ink-500">{author.name}</div>}
         <div
+          ref={boxRef}
+          style={{ minHeight: streaming ? settled.current.h : 0, transition: 'min-height 0.35s ease' }}
           onTouchStart={(e) => {
             const p = e.touches[0];
             touch.current = p ? { x: p.clientX, y: p.clientY } : null;
           }}
           onTouchEnd={onTouchEnd}
           className={cn(
-            'break-words rounded-2xl px-4 py-2.5 leading-relaxed',
+            'relative break-words rounded-[1.5rem] px-4 py-3 leading-relaxed shadow-soft',
             mine
-              ? 'rounded-br-md border border-ink-700 bg-ink-800 text-ink-100'
-              : 'rounded-bl-md border border-cocoa-700 bg-cocoa-800 text-cocoa-100',
+              ? 'rounded-br-lg border border-ink-700 bg-ink-800 text-ink-100'
+              : 'rounded-bl-lg border border-cocoa-700 bg-cocoa-800 text-cocoa-100',
           )}
         >
           {variant.attachments?.length ? (
@@ -101,7 +113,30 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
           {variant.content ? (
             <Markdown text={variant.content} />
           ) : streaming ? (
-            <span className="text-ink-500">{statusText(status) || '…'}</span>
+            settled.current.text ? (
+              <>
+                <div className="opacity-30 transition-opacity">
+                  <Markdown text={settled.current.text} />
+                </div>
+                <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-ink-300">
+                  <span className="typing">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  {statusText(status)}
+                </div>
+              </>
+            ) : (
+              <span className="flex items-center gap-2 text-ink-500">
+                <span className="typing">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {statusText(status)}
+              </span>
+            )
           ) : null}
           {variant.partial && !streaming && <div className="mt-1 text-xs text-ink-500">{t('chat.partial')}</div>}
         </div>
@@ -110,7 +145,7 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
           {swipeable && (
             <>
               <button
-                className="px-1 disabled:opacity-30"
+                className="h-7 w-7 rounded-full bg-ink-800 text-base disabled:opacity-30"
                 disabled={busy || idx <= 0}
                 onClick={() => void store().swipe(message.id, -1)}
               >
@@ -120,7 +155,7 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
                 {idx + 1}/{siblings.length}
               </span>
               <button
-                className="px-1 disabled:opacity-30"
+                className="h-7 w-7 rounded-full bg-ink-800 text-base disabled:opacity-30"
                 disabled={busy || (idx >= siblings.length - 1 && !isLast)}
                 onClick={() => void store().swipe(message.id, 1)}
                 title={idx >= siblings.length - 1 ? 'Новый вариант' : undefined}
@@ -130,7 +165,7 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
             </>
           )}
           {!streaming && (
-            <button className="px-1" disabled={busy} onClick={() => setMenu(true)}>
+            <button className="h-7 w-7 rounded-full bg-ink-800 text-base" disabled={busy} onClick={() => setMenu(true)}>
               ⋯
             </button>
           )}

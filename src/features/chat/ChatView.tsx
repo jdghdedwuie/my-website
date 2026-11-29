@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { db } from '@/db/schema';
 import { useNav } from '@/features/nav/useNav';
 import { useToast } from '@/features/nav/useToast';
@@ -15,6 +15,33 @@ import { SmartInit } from './SmartInit';
 import { statusText } from './status';
 import { useChatStore } from './useChatStore';
 
+const iconProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+const IconSend = () => (
+  <svg {...iconProps}>
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </svg>
+);
+const IconStop = () => (
+  <svg {...iconProps} fill="currentColor" stroke="none">
+    <rect x="6" y="6" width="12" height="12" rx="3" />
+  </svg>
+);
+const IconReply = () => (
+  <svg {...iconProps}>
+    <path d="M9 14L4 9l5-5M4 9h10a6 6 0 016 6v3" />
+  </svg>
+);
+const IconClip = () => (
+  <svg {...iconProps}>
+    <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9" />
+  </svg>
+);
+const IconDown = () => (
+  <svg {...iconProps}>
+    <path d="M12 5v14M5 12l7 7 7-7" />
+  </svg>
+);
+
 export function ChatView() {
   useLang();
   const { chat, items, ctx, speakerId, generating, status, send, stop, setSpeaker } = useChatStore();
@@ -24,7 +51,9 @@ export function ChatView() {
   const [images, setImages] = useState<string[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [smartText, setSmartText] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
   const group = ctx.characters.length > 1;
   const caps = effectiveCaps(s.model, s.capsOverride);
@@ -34,6 +63,30 @@ export function ChatView() {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items]);
+
+  // поле ввода растёт вместе с текстом (до 10 строк), чтобы всегда было видно, что пишешь
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [draft]);
+
+  // клавиатура открылась/закрылась или поле в фокусе — держим низ переписки на виду
+  useEffect(() => {
+    const toBottom = () => {
+      const el = listRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+    };
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', toBottom);
+    const input = inputRef.current;
+    input?.addEventListener('focus', toBottom);
+    return () => {
+      vv?.removeEventListener('resize', toBottom);
+      input?.removeEventListener('focus', toBottom);
+    };
+  }, []);
 
   // автосохранение черновика (по чатам)
   const key = `draft:${chat?.id ?? 'new'}`;
@@ -102,7 +155,7 @@ export function ChatView() {
 
   return (
     <div className="flex h-full flex-col bg-ink-950">
-      <header className="flex items-center gap-3 border-b border-ink-800 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+      <header className="z-10 flex items-center gap-3 border-b border-ink-800/70 bg-ink-950/80 px-4 pb-2.5 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur-xl">
         <Button size="sm" onClick={() => setMenuOpen(true)}>
           {t('nav.menu')}
         </Button>
@@ -115,12 +168,14 @@ export function ChatView() {
         </Button>
       </header>
 
+      <div className="relative min-h-0 flex-1">
       <div
         ref={listRef}
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
+        className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 py-4"
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          setAtBottom(stick.current);
         }}
       >
         {items.length === 0 && <p className="mt-16 text-center text-ink-500">{t('chat.empty')}</p>}
@@ -130,13 +185,14 @@ export function ChatView() {
             item={it}
             author={ctx.characters.find((c) => c.id === it.message.characterId)}
             isLast={it.message.id === lastNormalId || n === items.length - 1}
+            fresh={n >= items.length - 2}
             streaming={generating && n === items.length - 1}
             status={status}
             busy={generating}
           />
         ))}
         {showHint && (
-          <div className="mx-auto max-w-[88%] rounded-xl border border-tide-500/40 bg-tide-600/10 p-3 text-sm">
+          <div className="mx-auto max-w-[88%] rounded-2xl border border-tide-500/40 bg-tide-600/10 p-4 text-sm">
             <p className="mb-2 text-ink-100">{t('hint.smart')}</p>
             <div className="flex gap-2">
               <Button size="sm" variant="primary" onClick={() => setSmartText(firstUser?.variant.content ?? '')}>
@@ -149,6 +205,19 @@ export function ChatView() {
           </div>
         )}
       </div>
+      {!atBottom && (
+        <button
+          aria-label="Вниз"
+          className="absolute bottom-3 right-4 grid h-10 w-10 animate-fade-in place-items-center rounded-full border border-ink-700 bg-ink-800/90 text-ink-100 shadow-soft backdrop-blur active:scale-95"
+          onClick={() => {
+            const el = listRef.current;
+            if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+          }}
+        >
+          <IconDown />
+        </button>
+      )}
+      </div>
 
       {group && (
         <div className="flex gap-2 overflow-x-auto px-3 pt-2">
@@ -157,7 +226,7 @@ export function ChatView() {
               key={c.id}
               onClick={() => setSpeaker(c.id)}
               className={cn(
-                'flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm',
+                'flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-4 text-sm transition-colors',
                 (speakerId ?? ctx.characters[0]?.id) === c.id ? 'bg-tide-600 text-white' : 'bg-ink-800 text-ink-300',
               )}
             >
@@ -172,7 +241,7 @@ export function ChatView() {
         <div className="flex gap-2 overflow-x-auto px-3 pt-2">
           {images.map((src, i) => (
             <div key={i} className="relative shrink-0">
-              <img src={src} alt="" className="h-16 w-16 rounded-lg object-cover" />
+              <img src={src} alt="" className="h-16 w-16 rounded-2xl object-cover" />
               <button
                 className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-ember-500 text-xs text-white"
                 onClick={() => setImages((a) => a.filter((_, k) => k !== i))}
@@ -184,51 +253,63 @@ export function ChatView() {
         </div>
       )}
 
-      <div className="flex items-end gap-2 border-t border-ink-800 px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2">
-        {caps.supportsVision && (
-          <label className="flex h-11 cursor-pointer items-center rounded-lg bg-ink-800 px-3 text-sm text-ink-300">
-            {t('chat.attach')}
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={async (e) => {
-                const files = Array.from(e.target.files ?? []);
-                e.target.value = '';
-                const out = await Promise.all(files.slice(0, 4).map((f) => resizeImage(f)));
-                setImages((a) => [...a, ...out].slice(0, 4));
-              }}
-            />
-          </label>
-        )}
-        <textarea
-          className="max-h-40 min-h-11 flex-1 resize-none rounded-xl border border-ink-700 bg-ink-900 px-3 py-2.5 text-ink-100 placeholder:text-ink-500 focus:border-tide-500 focus:outline-none"
-          rows={1}
-          placeholder={group ? t('chat.placeholderGroup') : t('chat.placeholder')}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !coarse) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        />
-        {generating ? (
-          <Button size="lg" variant="danger" onClick={stop}>
-            {t('chat.stop')}
-          </Button>
-        ) : (
-          <Button
-            size="lg"
-            variant="primary"
-            disabled={!draft.trim() && !images.length && !group}
-            onClick={submit}
-          >
-            {!draft.trim() && !images.length && group ? t('chat.reply') : t('chat.send')}
-          </Button>
-        )}
+      <div className="px-3 pb-[calc(0.5rem+var(--safe-b))] pt-2">
+        <div className="flex items-end gap-1.5 rounded-[1.75rem] border border-ink-700 bg-ink-900/90 p-1.5 shadow-soft backdrop-blur transition-colors focus-within:border-tide-500/70">
+          {caps.supportsVision && (
+            <label
+              aria-label={t('chat.attach')}
+              className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full text-ink-300 transition active:scale-95 hover:bg-ink-800"
+            >
+              <IconClip />
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  const out = await Promise.all(files.slice(0, 4).map((f) => resizeImage(f)));
+                  setImages((a) => [...a, ...out].slice(0, 4));
+                }}
+              />
+            </label>
+          )}
+          <textarea
+            ref={inputRef}
+            className="max-h-[200px] min-h-10 flex-1 resize-none bg-transparent px-3 py-2.5 leading-5 text-ink-100 placeholder:text-ink-500 focus:outline-none"
+            rows={1}
+            placeholder={group ? t('chat.placeholderGroup') : t('chat.placeholder')}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !coarse) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+          />
+          {generating ? (
+            <button
+              aria-label={t('chat.stop')}
+              title={t('chat.stop')}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ember-500 text-white transition active:scale-95"
+              onClick={stop}
+            >
+              <IconStop />
+            </button>
+          ) : (
+            <button
+              aria-label={!draft.trim() && !images.length && group ? t('chat.reply') : t('chat.send')}
+              title={!draft.trim() && !images.length && group ? t('chat.reply') : t('chat.send')}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-tide-600 text-white transition active:scale-95 disabled:opacity-30"
+              disabled={!draft.trim() && !images.length && !group}
+              onClick={submit}
+            >
+              {!draft.trim() && !images.length && group ? <IconReply /> : <IconSend />}
+            </button>
+          )}
+        </div>
       </div>
 
       {showSettings && <ChatSettings onClose={() => setShowSettings(false)} />}

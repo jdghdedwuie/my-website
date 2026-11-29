@@ -84,15 +84,22 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
   const idleMs = o.idleTimeoutMs ?? 60_000;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
   const arm = () => {
     clearTimeout(timer);
+    // Пока страница свёрнута, JS на iPhone «спит» — это не молчание модели, таймер не взводим.
+    if (hidden()) return;
     timer = setTimeout(() => {
       timedOut = true;
       ctl.abort();
     }, idleMs);
   };
   const onAbort = () => ctl.abort();
+  const onVisible = () => {
+    if (!hidden()) arm();
+  };
   o.signal.addEventListener('abort', onAbort, { once: true });
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
   arm();
 
   try {
@@ -172,5 +179,6 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
   } finally {
     clearTimeout(timer);
     o.signal.removeEventListener('abort', onAbort);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
   }
 }

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { computeViewport } from './viewport';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -47,11 +48,21 @@ export async function promptInstall(): Promise<boolean> {
   return outcome === 'accepted';
 }
 
-/** Высота видимой области (учитывает экранную клавиатуру iOS) → CSS-переменная --app-h. */
+/** Видимая область (учитывает экранную клавиатуру iOS) → CSS-переменные --app-h / --app-top / --app-bottom. */
 export function trackViewport() {
   const vv = window.visualViewport;
+  const root = document.documentElement;
   const apply = () => {
-    document.documentElement.style.setProperty('--app-h', `${vv ? vv.height : window.innerHeight}px`);
+    const m = computeViewport({
+      innerHeight: window.innerHeight,
+      vvHeight: vv ? vv.height : window.innerHeight,
+      vvOffsetTop: vv ? vv.offsetTop : 0,
+      vvScale: vv ? vv.scale : 1,
+    });
+    root.style.setProperty('--app-h', `${m.height}px`);
+    root.style.setProperty('--app-top', `${m.top}px`);
+    root.style.setProperty('--app-bottom', `${m.bottom}px`);
+    root.toggleAttribute('data-kb', m.keyboard);
     if (window.scrollY !== 0) window.scrollTo(0, 0); // iOS любит «подпрыгивать» страницу при фокусе на поле
   };
   apply();

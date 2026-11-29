@@ -1,9 +1,9 @@
 /* Service worker: оффлайн-оболочка приложения. Запросы к API и любые чужие домены не перехватываются. */
-const CACHE = 'rp-client-v1';
+const CACHE = 'rp-client-v2';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'manifest.webmanifest', 'icons/icon-192.png'])).catch(() => undefined));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'manifest.webmanifest', 'icons/icon-192.png?v=2'])).catch(() => undefined));
 });
 
 self.addEventListener('activate', (e) => {

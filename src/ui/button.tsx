@@ -3,7 +3,7 @@ import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const variants = cva(
-  'inline-flex items-center justify-center rounded-lg text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tide-500',
+  'inline-flex select-none items-center justify-center rounded-2xl text-sm font-medium transition duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tide-500',
   {
     variants: {
       variant: {
@@ -12,7 +12,7 @@ const variants = cva(
         outline: 'border border-ink-700 text-ink-300 hover:bg-ink-800',
         danger: 'bg-ember-500 text-white hover:opacity-90',
       },
-      size: { sm: 'h-8 px-3', md: 'h-10 px-4', lg: 'h-11 px-4' },
+      size: { sm: 'h-9 rounded-full px-4', md: 'h-10 px-4', lg: 'h-12 px-5' },
     },
     defaultVariants: { variant: 'ghost', size: 'md' },
   },
