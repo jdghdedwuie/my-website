@@ -24,7 +24,7 @@ const fromDraft = ({ keysText, secText, ...rest }: Draft): LoreEntry => ({
   secondaryKeys: splitList(secText),
 });
 
-const scopeLabel = { global: 'глобальная', character: 'персонажа', chat: 'чата' } as const;
+const scopeLabel = { global: 'глобальная', character: 'персонажа', chat: 'чата', world: 'мир' } as const;
 
 function BookEditor({ id, onClose }: { id: string; onClose: () => void }) {
   const [book, setBook] = useState<WorldInfoBook | null>(null);

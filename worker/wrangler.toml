@@ -1,0 +1,21 @@
+name = "noxe-proxy"
+main = "index.js"
+compatibility_date = "2024-11-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://ВАШ_ЛОГИН.github.io"
+APP_URL = "https://ВАШ_ЛОГИН.github.io/noxe"
+OWNER_EMAIL = "ваша@почта"
+UPSTREAM = "https://openrouter.ai/api"
+# Режим платформы (по желанию):
+# PLATFORM_BASE_URL = "https://openrouter.ai/api/v1"
+# PLATFORM_MODELS = "model-a,model-b"
+
+# База: npx wrangler d1 create noxe  → вставьте database_id сюда, затем: npx wrangler d1 execute noxe --remote --file=schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "noxe"
+database_id = "ВСТАВЬТЕ_ID"
+
+# Секреты (НЕ в этом файле): npx wrangler secret put KEY_SECRET | PEPPER | RESEND_API_KEY | PLATFORM_API_KEY
+#   KEY_SECRET: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"

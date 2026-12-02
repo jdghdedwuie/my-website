@@ -1,4 +1,5 @@
 import { bookToLoreEntries, type ParsedCard } from '@/core/st-parser';
+import { chatWorlds, worldEntries } from '@/core/world';
 import { uid } from '@/lib/uid';
 import type { CharacterRecord, Chat, LoreEntry } from '@/types';
 import { db } from './schema';
@@ -39,7 +40,7 @@ export const loadCharacterBook = (charId: string) =>
 export async function activeLore(chat: Chat | null): Promise<LoreEntry[]> {
   const ids = new Set(chat?.characterIds ?? []);
   const books = await db.worldInfo.toArray();
-  return books
+  const plain = books
     .filter(
       (b) =>
         !b.deletedAt &&
@@ -48,4 +49,7 @@ export async function activeLore(chat: Chat | null): Promise<LoreEntry[]> {
         (b.scope === 'chat' && !!chat && b.ownerId === chat.id)),
     )
     .flatMap((b) => b.entries);
+  // Миры из конструктора: только подключённые к этому чату.
+  const worlds = chatWorlds(books, chat?.worldIds).flatMap(worldEntries);
+  return [...plain, ...worlds];
 }

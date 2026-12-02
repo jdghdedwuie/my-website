@@ -1,5 +1,6 @@
+import { DEFAULT_SETTINGS } from '@/features/settings/useSettings';
 import { db } from './schema';
-import { makeSnapshot, parseSnapshot, SECRET_KEYS, TABLES, type Snapshot, type TableName } from './snapshot';
+import { guardImportedSettings, makeSnapshot, parseSnapshot, TABLES, type Snapshot, type TableName } from './snapshot';
 
 export async function exportAll(includeSecrets: boolean): Promise<Snapshot> {
   const tables = {} as Record<TableName, unknown[]>;
@@ -11,12 +12,11 @@ export async function importAll(raw: unknown, mode: 'replace' | 'merge'): Promis
   const snap = parseSnapshot(raw, db.verno);
   const current = (await db.settings.get('app'))?.value as Record<string, unknown> | undefined;
 
-  // Пустые секреты из копии не должны затирать ключи, уже сохранённые на этом устройстве.
+  // Секреты и адреса подключения из файла не должны уводить ключи этого устройства (см. guardImportedSettings).
   const rows = snap.tables.settings as { key: string; value: unknown }[];
   for (const r of rows) {
     if (r.key !== 'app' || !r.value || typeof r.value !== 'object') continue;
-    const v = r.value as Record<string, unknown>;
-    for (const k of SECRET_KEYS) if (!v[k] && current?.[k]) v[k] = current[k];
+    r.value = guardImportedSettings(r.value as Record<string, unknown>, current, DEFAULT_SETTINGS as unknown as Record<string, unknown>);
   }
 
   if (mode === 'replace' && current && !rows.some((r) => r.key === 'app')) rows.push({ key: 'app', value: current });

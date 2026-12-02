@@ -5,6 +5,8 @@ import { useToast } from '@/features/nav/useToast';
 import { useSettings } from '@/features/settings/useSettings';
 import { t, useLang } from '@/i18n';
 import { resizeImage } from '@/lib/image';
+import { parseNoxeCommand } from '@/core/memory';
+import { isReady } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { effectiveCaps } from '@/providers/capabilities';
 import { Avatar } from '@/ui/avatar';
@@ -45,7 +47,7 @@ const IconDown = () => (
 
 export function ChatView() {
   useLang();
-  const { chat, items, ctx, speakerId, generating, status, send, stop, setSpeaker } = useChatStore();
+  const { chat, items, ctx, speakerId, generating, status, send, stop, setSpeaker, round, updateChat } = useChatStore();
   const s = useSettings((st) => st.settings);
   const { setMenuOpen, setSettingsOpen } = useNav();
   const [draft, setDraft] = useState('');
@@ -138,7 +140,8 @@ export function ChatView() {
 
   const submit = () => {
     if (!draft.trim() && !images.length && !group) return;
-    if (!s.apiKey || !s.model) {
+    // Просмотр памяти (/Noxe characters …) работает и без модели; update/compress без модели сообщат об этом сами.
+    if (!isReady(s) && !parseNoxeCommand(draft)) {
       useToast.getState().show(t('toast.needKey'));
       setSettingsOpen(true);
       return;
@@ -225,7 +228,11 @@ export function ChatView() {
           {ctx.characters.map((c) => (
             <button
               key={c.id}
-              onClick={() => setSpeaker(c.id)}
+              onClick={() => {
+                setSpeaker(c.id);
+                // Выбор персонажа вручную выключает «Авто», иначе выбор тут же был бы перебит.
+                if (chat?.groupMode === 'auto') void updateChat({ groupMode: 'manual' });
+              }}
               className={cn(
                 'flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-4 text-sm transition-colors',
                 (speakerId ?? ctx.characters[0]?.id) === c.id ? 'bg-tide-600 text-white' : 'bg-ink-800 text-ink-300',
@@ -235,6 +242,25 @@ export function ChatView() {
               {c.name}
             </button>
           ))}
+          <button
+            onClick={() => void updateChat({ groupMode: chat?.groupMode === 'auto' ? 'manual' : 'auto' })}
+            title={t('chat.autoHint')}
+            aria-pressed={chat?.groupMode === 'auto'}
+            className={cn(
+              'shrink-0 rounded-full px-4 py-1 text-sm transition-colors',
+              chat?.groupMode === 'auto' ? 'bg-tide-600 text-white' : 'bg-ink-800 text-ink-300',
+            )}
+          >
+            {t('chat.auto')}
+          </button>
+          <button
+            onClick={() => void round()}
+            disabled={generating}
+            title={t('chat.roundHint')}
+            className="shrink-0 rounded-full bg-ink-800 px-4 py-1 text-sm text-ink-300 transition-colors disabled:opacity-40"
+          >
+            {t('chat.round')}
+          </button>
         </div>
       )}
 

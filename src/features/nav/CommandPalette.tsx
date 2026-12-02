@@ -40,6 +40,7 @@ function Palette() {
       { id: 'v-chats', label: t('nav.chats'), run: go('chats') },
       { id: 'v-chars', label: t('nav.characters'), run: go('characters') },
       { id: 'v-personas', label: t('nav.personas'), run: go('personas') },
+      { id: 'v-worlds', label: t('nav.worlds'), run: go('worlds') },
       { id: 'v-lore', label: t('nav.lore'), run: go('lore') },
       { id: 'v-presets', label: t('nav.presets'), run: go('presets') },
       { id: 'settings', label: t('nav.settings'), run: () => nav.setSettingsOpen(true) },

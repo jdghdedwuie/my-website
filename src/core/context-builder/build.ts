@@ -107,7 +107,11 @@ export function buildContext(i: BuildInput): BuildResult {
   if (chars.length) {
     let text = chars.map((c) => formatCharacter(c, userName)).join('\n\n');
     if (group)
-      text += `\n\nThis is a group chat. Write only the next reply of ${speakerName}. Do not prefix it with the name and do not speak for other characters or for ${userName}.`;
+      text +=
+        `\n\nThis is a group chat with: ${chars.map((c) => c.name).join(', ')}. Write only the next reply of ${speakerName}. ` +
+        `Do not prefix it with the name and do not speak for other characters or for ${userName}. ` +
+        `Stay in ${speakerName}'s own perspective: ${speakerName} knows only what they have seen, heard or been told in the scene, ` +
+        `has their own goals and motives, and may disagree with, refuse or act against the others.`;
     push('character', text);
   }
 

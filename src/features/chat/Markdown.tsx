@@ -34,7 +34,33 @@ function CodePre({ node, ...props }: ComponentPropsWithoutRef<'pre'> & ExtraProp
   );
 }
 
-const components = { pre: CodePre };
+/**
+ * Картинки из ответа модели не подгружаются сами: адрес картинки может унести данные из чата (prompt injection / трекинг).
+ * Вместо этого — обычная ссылка, которую пользователь открывает осознанно. Ссылки открываются без передачи Referrer.
+ */
+function SafeImg({ node, src, alt }: ComponentPropsWithoutRef<'img'> & ExtraProps) {
+  void node;
+  const href = typeof src === 'string' && /^https?:\/\//i.test(src) ? src : undefined;
+  return (
+    <span className="rounded bg-ink-800 px-1.5 py-0.5 text-xs text-ink-300">
+      🖼 {alt || 'изображение'}
+      {href && (
+        <>
+          {' · '}
+          <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+            открыть
+          </a>
+        </>
+      )}
+    </span>
+  );
+}
+function SafeLink({ node, ...props }: ComponentPropsWithoutRef<'a'> & ExtraProps) {
+  void node;
+  return <a {...props} target="_blank" rel="noopener noreferrer nofollow" />;
+}
+
+const components = { pre: CodePre, img: SafeImg, a: SafeLink };
 
 /** Завершённый блок не меняется, пока стримится следующий — React.memo не даёт ему перерисоваться (нет мигания). */
 const Block = memo(function Block({ text }: { text: string }) {

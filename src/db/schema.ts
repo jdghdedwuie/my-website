@@ -2,6 +2,8 @@ import Dexie, { type EntityTable } from 'dexie';
 import type {
   Chat,
   CharacterRecord,
+  LoreDoc,
+  MemoryEntry,
   Message,
   Persona,
   Preset,
@@ -23,6 +25,8 @@ export class AppDB extends Dexie {
   presets!: EntityTable<Preset, 'id'>;
   settings!: EntityTable<SettingRow, 'key'>;
   personas!: EntityTable<Persona, 'id'>;
+  memory!: EntityTable<MemoryEntry, 'id'>;
+  loreDocs!: EntityTable<LoreDoc, 'id'>;
 
   constructor() {
     super('rp-client');
@@ -37,6 +41,10 @@ export class AppDB extends Dexie {
       settings: 'key',
       personas: 'id, name',
     });
+    // v2: память NOXE (по чатам). Новая таблица, существующие данные не затрагиваются.
+    this.version(2).stores({ memory: 'id, chatId, [chatId+kind], updatedAt' });
+    // v3: документы лора (файлы TXT/PDF/DOCX, загруженные в память мира чата).
+    this.version(3).stores({ loreDocs: 'id, chatId' });
   }
 }
 

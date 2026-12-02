@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { EXTRACTION_SYSTEM, parseExtraction, type ExtractedCharacter } from '@/core/smart-init/extract';
 import { db } from '@/db/schema';
 import { useSettings } from '@/features/settings/useSettings';
+import { transportFor } from '@/lib/transport';
 import { uid } from '@/lib/uid';
 import { effectiveCaps } from '@/providers/capabilities';
 import { completeOnce } from '@/providers/openai-compat/complete';
@@ -24,8 +25,7 @@ export function SmartInit({ text, onClose }: { text: string; onClose: () => void
     setError('');
     const caps = effectiveCaps(s.model, s.capsOverride);
     completeOnce({
-      baseUrl: s.baseUrl,
-      apiKey: s.apiKey,
+      ...transportFor(s),
       model: s.model,
       messages: [
         { role: 'system', content: EXTRACTION_SYSTEM },

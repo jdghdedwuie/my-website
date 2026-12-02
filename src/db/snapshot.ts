@@ -8,6 +8,8 @@ export const TABLES = [
   'presets',
   'settings',
   'personas',
+  'memory',
+  'loreDocs',
 ] as const;
 export type TableName = (typeof TABLES)[number];
 
@@ -19,6 +21,26 @@ export interface Snapshot {
 }
 
 export const SECRET_KEYS = ['apiKey', 'tavilyKey'] as const;
+
+/**
+ * Защита от «отравленной» резервной копии. Если взять адрес API из чужого файла, а ключ оставить свой, ключ уйдёт на сервер злоумышленника.
+ * Поэтому:
+ *  — адрес сервера NOXE и режим шлюза никогда не берутся из файла;
+ *  — baseUrl берётся из файла, только если файл принёс СВОЙ ключ (тогда наш ключ не затрагивается);
+ *  — пустые секреты в файле не затирают ключи этого устройства.
+ */
+export function guardImportedSettings(
+  imported: Record<string, unknown>,
+  current: Record<string, unknown> | undefined,
+  defaults: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...imported };
+  for (const k of SECRET_KEYS) if (!out[k] && current?.[k]) out[k] = current[k];
+  const fileBringsKey = typeof imported.apiKey === 'string' && imported.apiKey !== '';
+  if (!fileBringsKey) out.baseUrl = current?.baseUrl ?? defaults.baseUrl;
+  for (const k of ['backendUrl', 'gatewayMode', 'gatewayKeyId']) out[k] = current?.[k] ?? defaults[k];
+  return out;
+}
 
 /**
  * Миграции снимков между версиями схемы: ключ N — преобразование снимка версии N-1 в версию N.

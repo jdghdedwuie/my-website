@@ -9,9 +9,14 @@ import { useToast } from '@/features/nav/useToast';
 import { t } from '@/i18n';
 import { holdAwake, releaseAwake } from '@/lib/keepAwake';
 import { nextShown, safeSlice } from '@/lib/smooth';
+import { parseNoxeCommand, type NoxeCommand } from '@/core/memory';
+import { pickSpeaker, roundOrder, type GMsg } from '@/core/group';
+import { executeNoxeCommand, scheduleMemoryUpdate } from '@/features/memory/service';
+import { isReady, transportFor } from '@/lib/transport';
 import { uid } from '@/lib/uid';
 import { effectiveCaps } from '@/providers/capabilities';
-import { ChatError, toChatError } from '@/providers/openai-compat/errors';
+import { ChatError, SESSION_EXPIRED_TEXT, sessionExpired, toChatError } from '@/providers/openai-compat/errors';
+import { useAccount } from '@/lib/account';
 import { toApiMessages } from '@/providers/openai-compat/messages';
 import { streamChat, type StreamResult, type StreamStatus } from '@/providers/openai-compat/stream';
 import type { ApiMessage } from '@/providers/openai-compat/types';
@@ -39,6 +44,8 @@ interface ChatState {
   setSpeaker: (id: string) => void;
   send: (text: string, images?: string[]) => Promise<void>;
   reply: () => Promise<void>;
+  /** «Круг»: каждый персонаж чата отвечает по одному разу (групповой RP). */
+  round: () => Promise<void>;
   regenerate: (messageId: string) => Promise<void>;
   swipe: (messageId: string, dir: -1 | 1) => Promise<void>;
   editMessage: (messageId: string, text: string, mode: 'replace' | 'new') => Promise<void>;
@@ -48,6 +55,11 @@ interface ChatState {
 }
 
 let controller: AbortController | null = null;
+/** Синхронная блокировка: `generating` в сторе выставляется только после нескольких await, и двойной тап
+ *  по «свайпу» успевал запустить две генерации на одно сообщение (общие controller/target затирали друг друга). */
+let lock = false;
+/** «Стоп» во время круга останавливает и текущую реплику, и оставшиеся. */
+let roundStop = false;
 let clock = 0;
 const tick = () => (clock = Math.max(Date.now(), clock + 1));
 
@@ -152,8 +164,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       check();
     });
 
-  const pushError = async (chatId: string, text: string) => {
+  const pushError = async (chatId: string, text: string, retryOf?: string) => {
     const item = makeItem(chatId, 'system', text, 'error');
+    if (retryOf) item.message.retryOf = retryOf;
     await persist(item);
     set((s) => ({ items: [...s.items, item] }));
   };
@@ -199,6 +212,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     variantId: string;
     group: boolean;
     fallbackId?: string;
+    /** Генерация — это перегенерация этого сообщения: «Повторить» после ошибки создаст ещё один вариант. */
+    regenOf?: string;
   }) => {
     const s = useSettings.getState().settings;
     const caps = effectiveCaps(s.model, s.capsOverride);
@@ -252,8 +267,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           for (let recover = 0; ; recover++) {
             try {
               const r = await streamChat({
-                baseUrl: s.baseUrl,
-                apiKey: s.apiKey,
+                ...transportFor(s),
                 model: s.model,
                 messages: api,
                 params,
@@ -347,13 +361,29 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     controller = null;
     set({ generating: false, status: null, lastUsage: usage });
-    if (failure && !aborted) await pushError(p.chat.id, failure.message);
+    if (sessionExpired(failure)) {
+      useAccount.getState().clear(); // сессия на сервере закончилась — интерфейс не должен считать нас вошедшими
+      failure = new ChatError('auth', SESSION_EXPIRED_TEXT, { status: 401 });
+    }
+    if (failure && !aborted) await pushError(p.chat.id, failure.message, p.regenOf);
+    else if (!failure && !aborted) scheduleMemoryUpdate(p.chat.id);
   };
 
   /** Создаёт (опционально) сообщение пользователя и пустой ответ ассистента, затем запускает генерацию. */
-  const begin = async (chat: Chat, ctx: ChatCtx, prev: Item[], userItem?: Item) => {
+  /** История в виде, понятном модулю очерёдности (ошибки и заметки не считаются). */
+  const groupHistory = (items: Item[]): GMsg[] =>
+    items
+      .filter((i) => i.message.kind === 'normal' && i.message.role !== 'system')
+      .map((i) => ({ role: i.message.role as 'user' | 'assistant', content: i.variant.content, characterId: i.message.characterId }));
+
+  const begin = async (chat: Chat, ctx: ChatCtx, prev: Item[], userItem?: Item, forceSpeakerId?: string) => {
     const s = useSettings.getState().settings;
-    const speaker = ctx.characters.find((c) => c.id === get().speakerId) ?? ctx.characters[0];
+    // Групповой чат: в режиме «Авто» говорящего выбирает очерёдность (упоминание по имени, иначе самый молчаливый).
+    let speakerId = forceSpeakerId;
+    if (!speakerId && chat.groupMode === 'auto' && ctx.characters.length > 1)
+      speakerId = pickSpeaker(ctx.characters, groupHistory(userItem ? [...prev, userItem] : prev));
+    if (speakerId) set({ speakerId });
+    const speaker = ctx.characters.find((c) => c.id === (speakerId ?? get().speakerId)) ?? ctx.characters[0];
     const asst = makeItem(chat.id, 'assistant', '', 'normal', speaker?.id);
     asst.message.parentId = userItem?.message.id ?? prev[prev.length - 1]?.message.id ?? null;
     asst.variant.partial = true;
@@ -377,11 +407,112 @@ export const useChatStore = create<ChatState>((set, get) => {
     });
   };
 
+  /** Убирает «хвост» из сообщений об ошибках, чтобы они не копились при повторных попытках. */
+  const dropTrailingErrors = async () => {
+    const trailing: Item[] = [];
+    const all = get().items;
+    for (let k = all.length - 1; k >= 0 && all[k]!.message.kind === 'error'; k--) trailing.push(all[k]!);
+    if (!trailing.length) return;
+    const ids = trailing.map((i) => i.message.id);
+    await db.transaction('rw', db.messages, db.variants, async () => {
+      await db.messages.bulkDelete(ids);
+      await db.variants.where('messageId').anyOf(ids).delete();
+    });
+    set((st) => ({ items: st.items.filter((i) => !ids.includes(i.message.id)) }));
+  };
+
   const notReady = async (chatId: string) => {
     const s = useSettings.getState().settings;
-    if (s.apiKey && s.model) return false;
+    if (isReady(s)) return false;
     await pushError(chatId, t('err.noKey'));
     return true;
+  };
+
+  /** Команда /Noxe: выполняется локально, ответ — заметка в чате, которая в контекст модели НЕ попадает. */
+  const runCommand = async (chat: Chat, body: string, cmd: NoxeCommand) => {
+    const head = `\`${body}\`\n\n`;
+    const note = makeItem(chat.id, 'system', `${head}_Выполняю…_`, 'note');
+    await persist(note);
+    set((s) => ({ items: [...s.items, note] }));
+    const result = await executeNoxeCommand(chat.id, cmd);
+    const done: Variant = { ...note.variant, content: head + result };
+    await db.variants.put(done);
+    patchVariant(done.id, done);
+    // Память могла измениться — перечитываем контекст.
+    await get().reloadCtx();
+  };
+
+  const sendImpl = async (text: string, images: string[]) => {
+    const body = text.trim();
+    if (!body && !images.length) return replyImpl();
+    const cmd = parseNoxeCommand(body);
+    if (cmd) return runCommand(await get().ensureChat(), body, cmd);
+    const chat = await get().ensureChat();
+    await get().reloadCtx();
+    if (await notReady(chat.id)) return;
+    const userItem = makeItem(chat.id, 'user', body);
+    if (images.length) userItem.variant.attachments = images;
+    await begin(chat, get().ctx, get().items, userItem);
+  };
+
+  /** Ответ без нового сообщения пользователя: «пусть ответит следующий персонаж» или «повторить после ошибки». */
+  const replyImpl = async () => {
+    const chat = get().chat;
+    if (!chat) return;
+    await get().reloadCtx();
+    await dropTrailingErrors();
+    if (await notReady(chat.id)) return;
+    await begin(chat, get().ctx, get().items);
+  };
+
+  /** Круг реплик: по одной от каждого персонажа. Останавливается при ошибке, «Стоп» или смене чата. */
+  const roundImpl = async () => {
+    const chat = get().chat;
+    if (!chat || get().ctx.characters.length < 2) return;
+    await get().reloadCtx();
+    await dropTrailingErrors();
+    if (await notReady(chat.id)) return;
+    roundStop = false;
+    const order = roundOrder(get().ctx.characters, groupHistory(get().items));
+    for (const id of order) {
+      if (roundStop || get().chat?.id !== chat.id) break;
+      await begin(get().chat ?? chat, get().ctx, get().items, undefined, id);
+      if (get().items[get().items.length - 1]?.message.kind === 'error') break;
+    }
+  };
+
+  /** Перегенерация = НОВЫЙ ВАРИАНТ того же сообщения (никогда не новое сообщение). */
+  const regenerateImpl = async (messageId: string) => {
+    const { chat, items } = get();
+    const idx = items.findIndex((i) => i.message.id === messageId);
+    const it = items[idx];
+    if (!chat || !it || it.message.role !== 'assistant' || it.message.kind !== 'normal') return;
+    if (items.slice(idx + 1).some((i) => i.message.kind === 'normal')) return; // только последнее сообщение
+    await get().reloadCtx();
+    await dropTrailingErrors(); // старые ошибки не копятся и не мешают новой попытке
+    if (await notReady(chat.id)) return;
+    const s = useSettings.getState().settings;
+    const { ctx } = get();
+    const speaker = ctx.characters.find((c) => c.id === it.message.characterId) ?? ctx.characters[0];
+    const nv: Variant = { id: uid(), messageId, content: '', partial: true, model: s.model, createdAt: tick() };
+    const prevId = it.message.activeVariantId;
+    await db.variants.put(nv);
+    await db.messages.update(messageId, { activeVariantId: nv.id });
+    set((st) => ({
+      items: st.items.map((i) => (i.message.id === messageId ? itemWith(i, [...i.siblings, nv], nv.id) : i)),
+    }));
+    await runGeneration({
+      chat,
+      ctx,
+      speaker,
+      // В контекст идут только активные варианты предыдущих сообщений; остальные варианты модель не видит.
+      history: items.slice(0, idx).filter((i) => i.message.kind === 'normal'),
+      messageId,
+      variantId: nv.id,
+      group: ctx.characters.length > 1,
+      fallbackId: prevId,
+      regenOf: messageId,
+    });
   };
 
   return {
@@ -449,74 +580,53 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     setSpeaker: (id) => set({ speakerId: id }),
 
-    stop: () => controller?.abort(),
-
-    send: async (text, images = []) => {
-      if (get().generating) return;
-      const body = text.trim();
-      if (!body && !images.length) return get().reply();
-      const chat = await get().ensureChat();
-      await get().reloadCtx();
-      if (await notReady(chat.id)) return;
-      const userItem = makeItem(chat.id, 'user', body);
-      if (images.length) userItem.variant.attachments = images;
-      await begin(chat, get().ctx, get().items, userItem);
+    stop: () => {
+      roundStop = true;
+      controller?.abort();
     },
 
-    /** Ответ без нового сообщения пользователя: «пусть ответит следующий персонаж» или «повторить после ошибки». */
-    reply: async () => {
-      if (get().generating) return;
-      const chat = get().chat;
-      if (!chat) return;
-      await get().reloadCtx();
-      const trailing: Item[] = [];
-      for (let k = get().items.length - 1; k >= 0 && get().items[k]!.message.kind === 'error'; k--)
-        trailing.push(get().items[k]!);
-      if (trailing.length) {
-        const ids = trailing.map((i) => i.message.id);
-        await db.transaction('rw', db.messages, db.variants, async () => {
-          await db.messages.bulkDelete(ids);
-          await db.variants.where('messageId').anyOf(ids).delete();
-        });
-        set((s) => ({ items: s.items.filter((i) => !ids.includes(i.message.id)) }));
+    round: async () => {
+      if (get().generating || lock) return;
+      lock = true;
+      try {
+        await roundImpl();
+      } finally {
+        lock = false;
       }
-      if (await notReady(chat.id)) return;
-      await begin(chat, get().ctx, get().items);
+    },
+
+    send: async (text, images = []) => {
+      if (get().generating || lock) return;
+      lock = true;
+      try {
+        await sendImpl(text, images);
+      } finally {
+        lock = false;
+      }
+    },
+
+    reply: async () => {
+      if (get().generating || lock) return;
+      lock = true;
+      try {
+        await replyImpl();
+      } finally {
+        lock = false;
+      }
     },
 
     regenerate: async (messageId) => {
-      if (get().generating) return;
-      const { chat, items } = get();
-      const idx = items.findIndex((i) => i.message.id === messageId);
-      const it = items[idx];
-      if (!chat || !it || it.message.role !== 'assistant' || it.message.kind !== 'normal') return;
-      if (items.slice(idx + 1).some((i) => i.message.kind !== 'error')) return; // только последнее сообщение
-      await get().reloadCtx();
-      if (await notReady(chat.id)) return;
-      const s = useSettings.getState().settings;
-      const { ctx } = get();
-      const speaker = ctx.characters.find((c) => c.id === it.message.characterId) ?? ctx.characters[0];
-      const nv: Variant = { id: uid(), messageId, content: '', partial: true, model: s.model, createdAt: tick() };
-      const prevId = it.message.activeVariantId;
-      await db.variants.put(nv);
-      await db.messages.update(messageId, { activeVariantId: nv.id });
-      set((st) => ({
-        items: st.items.map((i) => (i.message.id === messageId ? itemWith(i, [...i.siblings, nv], nv.id) : i)),
-      }));
-      await runGeneration({
-        chat,
-        ctx,
-        speaker,
-        history: items.slice(0, idx).filter((i) => i.message.kind === 'normal'),
-        messageId,
-        variantId: nv.id,
-        group: ctx.characters.length > 1,
-        fallbackId: prevId,
-      });
+      if (get().generating || lock) return;
+      lock = true;
+      try {
+        await regenerateImpl(messageId);
+      } finally {
+        lock = false;
+      }
     },
 
     swipe: async (messageId, dir) => {
-      if (get().generating) return;
+      if (get().generating || lock) return;
       const it = get().items.find((i) => i.message.id === messageId);
       if (!it) return;
       const cur = it.siblings.findIndex((v) => v.id === it.message.activeVariantId);
@@ -602,7 +712,32 @@ export const useChatStore = create<ChatState>((set, get) => {
           prevId = mid;
           return { message, variant, siblings: [variant] };
         });
+      // Память ветки = состояние мира на выбранный момент (оригинальная память не меняется).
+      const target = items[idx]!.message.createdAt;
+      const mem = (await db.memory.where('chatId').equals(chat.id).toArray()).filter(
+        (e) => !e.deletedAt && (e.asOf ?? e.createdAt) <= target,
+      );
+      const idMap = new Map(mem.map((e) => [e.id, uid()]));
+      const maxAsOf = Math.max(0, ...mem.map((e) => e.asOf ?? 0));
+      const source = items.slice(0, idx + 1).filter((i) => i.message.kind === 'normal');
+      let cursor = 0;
+      source.forEach((it, i) => {
+        if (it.message.createdAt <= maxAsOf) cursor = copies[i]!.message.createdAt;
+      });
+      branch.memoryCursor = cursor || undefined;
       await db.chats.put(branch);
+      const docs = await db.loreDocs.where('chatId').equals(chat.id).toArray();
+      const docMap = new Map(docs.map((d) => [d.id, uid()]));
+      await db.loreDocs.bulkPut(docs.map((d) => ({ ...d, id: docMap.get(d.id)!, chatId: branch.id })));
+      await db.memory.bulkPut(
+        mem.map((e) => ({
+          ...e,
+          id: idMap.get(e.id)!,
+          chatId: branch.id,
+          compressedInto: e.compressedInto ? idMap.get(e.compressedInto) : undefined,
+          source: e.source?.startsWith('lore:') ? `lore:${docMap.get(e.source.slice(5)) ?? e.source.slice(5)}` : e.source,
+        })),
+      );
       await persist(...copies);
       await get().openChat(branch.id);
       useToast.getState().show(t('toast.branch'));

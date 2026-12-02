@@ -40,12 +40,19 @@ export const Bubble = memo(function Bubble({ item, author, isLast, streaming, st
       settled.current = { text: variant.content, h: boxRef.current.offsetHeight };
   });
 
+  if (message.kind === 'note')
+    return (
+      <div className="mx-auto max-w-[92%] rounded-2xl border border-ink-700 bg-ink-900/60 px-4 py-3 text-sm text-ink-300">
+        <Markdown text={variant.content} />
+      </div>
+    );
+
   if (message.kind === 'error')
     return (
       <div className="mx-auto flex max-w-[88%] flex-col items-start gap-2 rounded-2xl border border-ember-500/50 bg-ember-500/10 px-4 py-3 text-sm text-ember-500">
         <div className="whitespace-pre-wrap">{variant.content}</div>
         {isLast && !busy && (
-          <Button size="sm" variant="outline" onClick={() => void store().reply()}>
+          <Button size="sm" variant="outline" onClick={() => void (message.retryOf ? store().regenerate(message.retryOf) : store().reply())}>
             {t('msg.retry')}
           </Button>
         )}

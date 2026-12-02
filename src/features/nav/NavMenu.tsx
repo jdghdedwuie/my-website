@@ -7,15 +7,17 @@ import { useNav, type View } from './useNav';
 const views: { view: View; key: Key }[] = [
   { view: 'chat', key: 'nav.chat' },
   { view: 'chats', key: 'nav.chats' },
+  { view: 'memory', key: 'nav.memory' },
   { view: 'characters', key: 'nav.characters' },
   { view: 'personas', key: 'nav.personas' },
+  { view: 'worlds', key: 'nav.worlds' },
   { view: 'lore', key: 'nav.lore' },
   { view: 'presets', key: 'nav.presets' },
 ];
 
 export function NavMenu() {
   useLang();
-  const { menuOpen, setMenuOpen, setView, setSettingsOpen, setPaletteOpen, setDataOpen, setInstallOpen, view } = useNav();
+  const { menuOpen, setMenuOpen, setView, setSettingsOpen, setPaletteOpen, setDataOpen, setInstallOpen, setAccountOpen, view } = useNav();
   const standalone = useInstall((s) => s.standalone);
   return (
     <Modal open={menuOpen} onOpenChange={setMenuOpen} title={t('nav.menu')}>
@@ -34,6 +36,9 @@ export function NavMenu() {
         <hr className="border-ink-700" />
         <Button className="w-full justify-start" size="lg" onClick={() => setPaletteOpen(true)}>
           {t('nav.palette')}
+        </Button>
+        <Button className="w-full justify-start" size="lg" onClick={() => setAccountOpen(true)}>
+          {t('nav.account')}
         </Button>
         <Button className="w-full justify-start" size="lg" onClick={() => setSettingsOpen(true)}>
           {t('nav.settings')}
