@@ -25,6 +25,52 @@ export interface AuthorsNote {
   depth: number | null;
 }
 
+export type MemoryKind = 'scene' | 'character' | 'world' | 'timeline' | 'insight';
+
+/** Запись долговременной памяти чата. Принадлежит ровно одному чату. */
+export interface MemoryEntry {
+  id: ID;
+  chatId: ID;
+  kind: MemoryKind;
+  /** Имя персонажа / тема мира; для scene — 'scene'. */
+  subject: string;
+  /** Для kind='character': personality | appearance | bio | habits | relations | secrets | knowledge | changes. */
+  field?: string;
+  text: string;
+  /** Секрет персонажа: уходит модели отдельным блоком с запретом раскрывать без причины. */
+  secret?: boolean;
+  /** Закреплено: автоматика не перезаписывает. */
+  pinned?: boolean;
+  /** Написано/исправлено пользователем: приоритетнее автоматических обновлений. */
+  manual?: boolean;
+  when?: string;
+  participants?: string[];
+  /** auto | import | lore:<название> */
+  source?: string;
+  sourceMessageId?: ID;
+  /** Сжатая запись: оригинал сохранён, но в промпт не идёт. */
+  archived?: boolean;
+  compressedInto?: ID;
+  /** Момент (createdAt последнего учтённого сообщения), на который запись актуальна: нужен для веток «с этого места». */
+  asOf?: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number | null;
+}
+
+/** Загруженный в чат документ с лором; его записи лежат в memory (source = 'lore:<id>'). */
+export interface LoreDoc {
+  id: ID;
+  chatId: ID;
+  name: string;
+  kind: 'txt' | 'pdf' | 'docx';
+  size: number;
+  chars: number;
+  chunks: number;
+  addedAt: number;
+  updatedAt: number;
+}
+
 export interface Chat {
   id: ID;
   title: string;
@@ -35,6 +81,12 @@ export interface Chat {
   summary?: string;
   /** Скрыть подсказку «создать карточки из описания». */
   hintDismissed?: boolean;
+  /** createdAt последнего сообщения, уже учтённого памятью. */
+  memoryCursor?: number;
+  /** Миры из конструктора, подключённые к этому чату. */
+  worldIds?: ID[];
+  /** Групповой чат: manual — говорящего выбирает пользователь (по умолчанию); auto — по очерёдности. */
+  groupMode?: 'manual' | 'auto';
   updatedAt: number;
   deletedAt?: number | null;
 }
@@ -44,10 +96,12 @@ export interface Message {
   chatId: ID;
   role: Role;
   /** 'error' — системное сообщение об ошибке; в контекст модели не попадает. */
-  kind: 'normal' | 'error';
+  kind: 'normal' | 'error' | 'note';
   characterId?: ID;
   activeVariantId: ID;
   parentId?: ID | null;
+  /** Только для kind='error': сообщение, чью перегенерацию нужно повторить (иначе «Повторить» = новый ответ). */
+  retryOf?: ID;
   createdAt: number;
   deletedAt?: number | null;
 }
@@ -110,14 +164,24 @@ export interface LoreEntry {
   priority: number;
   enabled: boolean;
   constant?: boolean;
+  /** Раздел мира (только для книг-миров; для обычных лорбуков не используется). */
+  category?: WorldCategory;
 }
+
+export type WorldCategory = 'lore' | 'geography' | 'history' | 'organizations' | 'rules' | 'events' | 'characters';
 
 export interface WorldInfoBook {
   id: ID;
   name: string;
-  /** global — всегда активна; character — у персонажей чата; chat — только для одного чата. */
-  scope: 'global' | 'character' | 'chat';
+  /**
+   * global — всегда активна; character — у персонажей чата; chat — только для одного чата;
+   * world — мир из конструктора: подключается к выбранным чатам (Chat.worldIds).
+   */
+  scope: 'global' | 'character' | 'chat' | 'world';
   ownerId?: ID;
+  /** Только для миров: основа мира (жанр, тон, суть). Всегда попадает в контекст подключённых чатов. */
+  description?: string;
+  updatedAt?: number;
   entries: LoreEntry[];
   deletedAt?: number | null;
 }

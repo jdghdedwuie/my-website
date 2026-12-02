@@ -1,6 +1,6 @@
 import { uid } from '@/lib/uid';
 import type { GenParams, Usage } from '@/types';
-import { ChatError, httpError, toChatError } from './errors';
+import { ChatError, classifyError, httpError, toChatError } from './errors';
 import { parseSSE } from './sse';
 import type { ApiMessage, ApiToolCall, ToolSpec } from './types';
 
@@ -12,6 +12,10 @@ export type StreamStatus =
 export interface StreamOptions {
   baseUrl: string;
   apiKey: string;
+  /** Полный адрес запроса (шлюз NOXE). По умолчанию `${baseUrl}/chat/completions`. */
+  url?: string;
+  /** Дополнительные поля тела запроса (например keyId для шлюза). */
+  extraBody?: Record<string, unknown>;
   model: string;
   messages: ApiMessage[];
   params?: GenParams;
@@ -60,7 +64,7 @@ export async function streamChat(o: StreamOptions): Promise<StreamResult> {
     } catch (e) {
       const err = toChatError(e, o.signal);
       if (err.kind === 'aborted' || received || !err.retryable || attempt >= retries) throw err;
-      const delayMs = backoff(attempt++);
+      const delayMs = Math.max(err.retryAfterMs ?? 0, backoff(attempt++));
       o.onStatus?.({ kind: 'retry', attempt, delayMs });
       await sleep(delayMs, o.signal);
     }
@@ -103,10 +107,11 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
   arm();
 
   try {
-    const res = await fetch(`${o.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    const res = await fetch(o.url ?? `${o.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${o.apiKey}` },
       body: JSON.stringify({
+        ...o.extraBody,
         model: o.model,
         messages: o.messages,
         stream: true,
@@ -141,7 +146,7 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
       } catch {
         throw new ChatError('parse', 'Не удалось разобрать фрагмент ответа (SSE)');
       }
-      if (json.error) throw new ChatError('server', json.error.message ?? 'Ошибка провайдера');
+      if (json.error) throw classifyError(undefined, json.error.message ?? '');
       const choice = json.choices?.[0];
       const delta = choice?.delta?.content;
       if (delta) {

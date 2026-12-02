@@ -5,6 +5,8 @@ import type { ApiMessage } from './types';
 export async function completeOnce(o: {
   baseUrl: string;
   apiKey: string;
+  url?: string;
+  extraBody?: Record<string, unknown>;
   model: string;
   messages: ApiMessage[];
   json?: boolean;
@@ -21,10 +23,12 @@ export async function completeOnce(o: {
   const onAbort = () => ctl.abort();
   o.signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    const res = await fetch(`${o.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    const res = await fetch(o.url ?? `${o.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${o.apiKey}` },
       body: JSON.stringify({
+        ...o.extraBody,
+        stream: false,
         model: o.model,
         messages: o.messages,
         temperature: o.temperature ?? 0.3,
