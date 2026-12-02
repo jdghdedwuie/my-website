@@ -30,6 +30,15 @@ export interface AppSettings {
   /** С какого момента идёт отсчёт недели до первого напоминания. */
   backupAnchorAt: number;
   presetsSeeded: boolean;
+  /** Адрес сервера NOXE (воркер), например https://noxe.имя.workers.dev. Пусто — только прямой режим. */
+  backendUrl: string;
+  /** off — ключ на устройстве; own — свой ключ из хранилища сервера; platform — API платформы. */
+  gatewayMode: 'off' | 'own' | 'platform';
+  gatewayKeyId: string;
+  /** Автоматически вести память чата (тратит запросы к модели). */
+  memoryAuto: boolean;
+  /** Через сколько новых сообщений обновлять память. */
+  memoryEvery: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -55,6 +64,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastBackupAt: 0,
   backupAnchorAt: 0,
   presetsSeeded: false,
+  backendUrl: '',
+  gatewayMode: 'off',
+  gatewayKeyId: '',
+  memoryAuto: true,
+  memoryEvery: 6,
 };
 
 interface SettingsState {
