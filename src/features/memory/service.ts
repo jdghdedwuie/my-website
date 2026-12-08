@@ -12,6 +12,7 @@ import {
 import { countTokens } from '@/core/tokenizer';
 import { db } from '@/db/schema';
 import { useSettings } from '@/features/settings/useSettings';
+import { isGenActive } from '@/lib/genState';
 import { isReady, transportFor } from '@/lib/transport';
 import { uid } from '@/lib/uid';
 import { effectiveCaps } from '@/providers/capabilities';
@@ -140,7 +141,16 @@ export async function compressTimeline(chatId: string): Promise<number> {
 export function scheduleMemoryUpdate(chatId: string) {
   const s = useSettings.getState().settings;
   if (!s.memoryAuto) return;
-  void runMemoryUpdate(chatId)
+  // Лишний запрос сразу после ответа конфликтует со следующим сообщением (лимит одновременных запросов у бесплатных моделей),
+  // поэтому ждём паузу и не стартуем, пока идёт генерация.
+  setTimeout(() => {
+    if (isGenActive()) return scheduleMemoryUpdate(chatId);
+    void runAuto(chatId);
+  }, 10_000);
+}
+
+function runAuto(chatId: string) {
+  return runMemoryUpdate(chatId)
     .then(async (r) => {
       if (r.status === 'done') await compressTimeline(chatId).catch(() => 0);
     })

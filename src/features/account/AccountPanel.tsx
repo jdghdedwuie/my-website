@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNav } from '@/features/nav/useNav';
 import { useToast } from '@/features/nav/useToast';
 import { useSettings } from '@/features/settings/useSettings';
+import { DEFAULT_BACKEND } from '@/lib/config';
 import { apiCall, useAccount, type RemoteKey, type SessionInfo } from '@/lib/account';
 import { Button } from '@/ui/button';
 import { Field, Input } from '@/ui/input';
@@ -308,15 +309,17 @@ export function AccountPanel({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Аккаунт и сервер" footer={<Button onClick={onClose}>Закрыть</Button>}>
-      <Field label="Адрес сервера NOXE (воркер)">
-        <Input
-          value={backend}
-          placeholder="https://noxe.ваше-имя.workers.dev"
-          onChange={(e) => setBackend(e.target.value)}
-          onBlur={() => void saveBackend()}
-        />
-      </Field>
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Аккаунт" footer={<Button onClick={onClose}>Закрыть</Button>}>
+      {!DEFAULT_BACKEND && (
+        <Field label="Адрес сервера NOXE (воркер)">
+          <Input
+            value={backend}
+            placeholder="https://noxe.ваше-имя.workers.dev"
+            onChange={(e) => setBackend(e.target.value)}
+            onBlur={() => void saveBackend()}
+          />
+        </Field>
+      )}
       {token && user ? account : authBox}
       {info && <p className="rounded-xl bg-tide-600/10 p-3 text-sm text-ink-100">{info}</p>}
       {error && <p className="whitespace-pre-wrap rounded-xl bg-ember-500/10 p-3 text-sm text-ember-500">{error}</p>}

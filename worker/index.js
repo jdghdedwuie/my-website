@@ -422,6 +422,44 @@ async function api(req, env, url) {
     return json(out, 202);
   }
 
+  // Публичная конфигурация для экрана входа (Client ID не секрет).
+  if (method === 'GET' && path === '/config') {
+    return json({ googleClientId: env.GOOGLE_CLIENT_ID || '' });
+  }
+
+  // Вход / регистрация через Google (Google Identity Services): приложение присылает ID-токен, мы проверяем его у Google.
+  if (method === 'POST' && path === '/google') {
+    await guard(env, `google:${ip}`, 30, 900);
+    if (!env.GOOGLE_CLIENT_ID) throw new HttpError(501, 'Вход через Google не настроен на сервере');
+    const { credential } = await readJson(req, 10_000);
+    if (typeof credential !== 'string' || credential.length < 20) throw new HttpError(400, 'Нет токена Google');
+    let info;
+    try {
+      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      info = r.ok ? await r.json() : null;
+    } catch {
+      info = null;
+    }
+    if (!info || info.aud !== env.GOOGLE_CLIENT_ID || !['accounts.google.com', 'https://accounts.google.com'].includes(info.iss) || String(info.email_verified) !== 'true' || !info.email)
+      throw new HttpError(401, 'Google не подтвердил вход. Попробуйте ещё раз');
+    const email = String(info.email).trim().toLowerCase();
+    let u = await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+    if (u?.disabled) throw new HttpError(403, 'Аккаунт отключён');
+    if (!u) {
+      const { hash, salt } = await hashPassword(token()); // случайный пароль: входить будут через Google или «Забыли пароль»
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO users(id,email,pass_hash,pass_salt,email_verified,created_at) VALUES(?,?,?,?,1,?)').bind(id, email, hash, salt, now()).run();
+      await audit(env, id, 'user.register.google', id);
+      u = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first();
+    } else if (!u.email_verified) {
+      await env.DB.prepare('UPDATE users SET email_verified=1 WHERE id=?').bind(u.id).run(); // Google уже подтвердил владение почтой
+      u.email_verified = 1;
+    }
+    const s = await newSession(env, req, u.id);
+    await audit(env, u.id, 'login.google', s.sessionId);
+    return json({ token: s.token, user: publicUser(u, env) });
+  }
+
   if (method === 'POST' && path === '/verify') {
     await guard(env, `ver:${ip}`, 20, 3600);
     const { token: t } = await readJson(req, 5_000);

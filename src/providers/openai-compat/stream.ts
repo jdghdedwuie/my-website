@@ -54,7 +54,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
 const backoff = (attempt: number) => Math.min(8000, 1000 * 2 ** attempt) + Math.random() * 300;
 
 export async function streamChat(o: StreamOptions): Promise<StreamResult> {
-  const retries = o.retries ?? 3;
+  const retries = o.retries ?? 4;
   let attempt = 0;
   for (;;) {
     let received = false;
@@ -85,7 +85,9 @@ interface Chunk {
 
 async function once(o: StreamOptions, markReceived: () => void): Promise<StreamResult> {
   const ctl = new AbortController();
-  const idleMs = o.idleTimeoutMs ?? 60_000;
+  const firstByteMs = o.idleTimeoutMs ?? 120_000; // до первого фрагмента модель может «думать» или стоять в очереди
+  const streamIdleMs = Math.min(firstByteMs, 45_000); // уже пошёл ответ, а данных нет — соединение, скорее всего, умерло
+  let gotData = false;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -96,7 +98,7 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
     timer = setTimeout(() => {
       timedOut = true;
       ctl.abort();
-    }, idleMs);
+    }, gotData ? streamIdleMs : firstByteMs);
   };
   const onAbort = () => ctl.abort();
   const onVisible = () => {
@@ -133,6 +135,7 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
     const calls = new Map<number, { id: string; name: string; args: string }>();
 
     for await (const data of parseSSE(res.body)) {
+      gotData = true;
       arm();
       markReceived();
       if (first) {
@@ -144,9 +147,13 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
       try {
         json = JSON.parse(data) as Chunk;
       } catch {
-        throw new ChatError('parse', 'Не удалось разобрать фрагмент ответа (SSE)');
+        continue; // служебная строка или обрезанный фрагмент — не повод терять весь ответ
       }
-      if (json.error) throw classifyError(undefined, json.error.message ?? '');
+      if (json.error) {
+        // Ошибка посреди потока (часто «Provider returned error» у агрегаторов) — обычно временная.
+        const ce = classifyError(undefined, json.error.message ?? '');
+        throw ce.kind === 'server' ? new ChatError('unavailable', ce.message, { retryable: true }) : ce;
+      }
       const choice = json.choices?.[0];
       const delta = choice?.delta?.content;
       if (delta) {
@@ -180,6 +187,8 @@ async function once(o: StreamOptions, markReceived: () => void): Promise<StreamR
     return { content, usage, finishReason, toolCalls: toolCalls.length ? toolCalls : undefined };
   } catch (e) {
     if (timedOut) throw new ChatError('timeout', 'Модель не отвечает (таймаут)', { retryable: true });
+    if (e instanceof TypeError && !o.signal.aborted)
+      throw new ChatError('network', 'Соединение оборвалось', { retryable: true });
     throw e;
   } finally {
     clearTimeout(timer);

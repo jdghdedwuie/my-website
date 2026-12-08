@@ -86,6 +86,8 @@ interface AccountState {
   /** Вызов API от имени вошедшего пользователя; при 401 сессия сбрасывается. */
   call: <T = unknown>(backend: string, path: string, method?: string, body?: unknown) => Promise<T>;
   login: (backend: string, email: string, password: string) => Promise<void>;
+  /** Принять готовую сессию (например, после входа через Google). */
+  setSession: (token: string, user: AccountUser) => void;
   restore: (backend: string) => Promise<void>;
   logout: (backend: string, everywhere?: boolean) => Promise<void>;
   clear: () => void;
@@ -106,6 +108,10 @@ export const useAccount = create<AccountState>((set, get) => ({
     const r = await apiCall<{ token: string; user: AccountUser }>(backend, '/login', { body: { email, password } });
     writeToken(r.token);
     set({ token: r.token, user: r.user });
+  },
+  setSession: (token, user) => {
+    writeToken(token);
+    set({ token, user });
   },
   restore: async (backend) => {
     if (!get().token || !backend) return;

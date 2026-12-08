@@ -8,6 +8,7 @@ APP_URL = "https://ВАШ_ЛОГИН.github.io/noxe"
 OWNER_EMAIL = "ваша@почта"
 UPSTREAM = "https://openrouter.ai/api"
 # Режим платформы (по желанию):
+# GOOGLE_CLIENT_ID = "xxxx.apps.googleusercontent.com"   # вход через Google (необязательно)
 # PLATFORM_BASE_URL = "https://openrouter.ai/api/v1"
 # PLATFORM_MODELS = "model-a,model-b"
 

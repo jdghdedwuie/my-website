@@ -12,6 +12,7 @@ import { nextShown, safeSlice } from '@/lib/smooth';
 import { parseNoxeCommand, type NoxeCommand } from '@/core/memory';
 import { pickSpeaker, roundOrder, type GMsg } from '@/core/group';
 import { executeNoxeCommand, scheduleMemoryUpdate } from '@/features/memory/service';
+import { setGenActive } from '@/lib/genState';
 import { isReady, transportFor } from '@/lib/transport';
 import { uid } from '@/lib/uid';
 import { effectiveCaps } from '@/providers/capabilities';
@@ -232,6 +233,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     controller = new AbortController();
     const signal = controller.signal;
+    setGenActive(true);
     set({ generating: true, status: { kind: 'connecting' } });
     target = { id: '', text: '' };
     shownLen = 0;
@@ -291,7 +293,9 @@ export const useChatStore = create<ChatState>((set, get) => {
               throw new ChatError('network', 'Соединение оборвалось', { retryable: true });
             } catch (e) {
               const err = toChatError(e, signal);
-              if (!wasHidden || err.kind === 'aborted' || !err.retryable || recover >= 2) throw err;
+              // Обрыв потока (сеть, таймаут, временная ошибка провайдера) — просим ответ заново, а не показываем ошибку.
+              if (err.kind === 'aborted' || !err.retryable || recover >= 2) throw err;
+              if (!wasHidden) await new Promise((r) => setTimeout(r, 1500 * (recover + 1)));
             }
             wasHidden = false;
             shown = prefix;
@@ -299,7 +303,8 @@ export const useChatStore = create<ChatState>((set, get) => {
             set({ status: { kind: 'retry', attempt: recover + 1, delayMs: 0 } });
           }
         };
-        const res = await streamRound();
+        let res = await streamRound();
+        if (!res.content.trim() && !res.toolCalls?.length && !signal.aborted) res = await streamRound(); // пустой ответ — частая болезнь бесплатных моделей
         addUsage(res.usage);
         shown = prefix + res.content;
         if (final || !res.toolCalls?.length) break;
@@ -360,6 +365,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     }
 
     controller = null;
+    setGenActive(false);
     set({ generating: false, status: null, lastUsage: usage });
     if (sessionExpired(failure)) {
       useAccount.getState().clear(); // сессия на сервере закончилась — интерфейс не должен считать нас вошедшими

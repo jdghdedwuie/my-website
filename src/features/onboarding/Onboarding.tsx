@@ -5,6 +5,8 @@ import { importCardFiles } from '@/features/characters/importCards';
 import { useChatStore } from '@/features/chat/useChatStore';
 import { useNav } from '@/features/nav/useNav';
 import { ModelPicker } from '@/features/settings/ModelPicker';
+import { ModelSwitcher } from '@/features/settings/ModelSwitcher';
+import { gatewayActive } from '@/lib/transport';
 import { useSettings } from '@/features/settings/useSettings';
 import { startOpenRouterLogin } from '@/lib/openrouterAuth';
 import { cn } from '@/lib/utils';
@@ -25,17 +27,19 @@ export function Onboarding() {
   const { settings, save } = useSettings();
   const setView = useNav((s) => s.setView);
   // Вернулись после входа через OpenRouter — ключ уже есть, сразу к выбору модели.
-  const [step, setStep] = useState(settings.apiKey ? 1 : 0);
+  const viaAccount = gatewayActive(settings); // вошли в аккаунт: ключ не нужен, ответы идут через сервер
+  const [step, setStep] = useState(settings.apiKey || viaAccount ? 1 : 0);
   const [form, setForm] = useState({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model });
   const [sel, setSel] = useState<string[]>([]);
   const [err, setErr] = useState('');
   const chars = useLiveQuery(() => db.characters.filter((c) => !c.deletedAt).toArray(), []);
   const caps = effectiveCaps(form.model, settings.capsOverride);
 
-  const canNext = step === 0 ? !!form.apiKey.trim() && !!form.baseUrl.trim() : step === 1 ? !!form.model.trim() : true;
+  const canNext = step === 0 ? !!form.apiKey.trim() && !!form.baseUrl.trim() : step === 1 ? !!(viaAccount ? settings.model : form.model).trim() : true;
 
   const finish = async () => {
-    await save({ ...form, apiKey: form.apiKey.trim(), model: form.model.trim(), onboarded: true });
+    if (viaAccount) await save({ onboarded: true });
+    else await save({ ...form, apiKey: form.apiKey.trim(), model: form.model.trim(), onboarded: true });
     if (sel.length) await useChatStore.getState().startChat(sel);
     else await useChatStore.getState().newChat();
     setView('chat');
@@ -45,17 +49,17 @@ export function Onboarding() {
     <Modal
       open
       onOpenChange={() => undefined}
-      title={`Шаг ${step + 1} из 4 · ${STEPS[step]}`}
+      title={viaAccount ? `Шаг ${step} из 3 · ${STEPS[step]}` : `Шаг ${step + 1} из 4 · ${STEPS[step]}`}
       footer={
         <>
           <Button onClick={() => void save({ onboarded: true })}>Пропустить</Button>
-          {step > 0 && <Button onClick={() => setStep(step - 1)}>Назад</Button>}
+          {step > (viaAccount ? 1 : 0) && <Button onClick={() => setStep(step - 1)}>Назад</Button>}
           {step < 3 ? (
             <Button
               variant="primary"
               disabled={!canNext}
               onClick={async () => {
-                await save(form);
+                if (!viaAccount) await save(form);
                 setStep(step + 1);
               }}
             >
@@ -96,7 +100,15 @@ export function Onboarding() {
           </Field>
         </>
       )}
-      {step === 1 && (
+      {step === 1 && viaAccount && (
+        <>
+          <p className="text-sm text-ink-300">Выберите модель. Позже её можно сменить в любой момент кнопкой в шапке чата.</p>
+          <div className="flex justify-center py-2">
+            <ModelSwitcher className="h-11 max-w-full px-5 text-base" />
+          </div>
+        </>
+      )}
+      {step === 1 && !viaAccount && (
         <>
           <ModelPicker
             baseUrl={form.baseUrl}

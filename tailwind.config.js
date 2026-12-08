@@ -21,6 +21,8 @@ export default {
         'fade-out': { from: { opacity: '1' }, to: { opacity: '0' } },
         'sheet-up': { from: { transform: 'translateY(100%)' }, to: { transform: 'none' } },
         'sheet-down': { from: { transform: 'none' }, to: { transform: 'translateY(100%)' } },
+        'drawer-in': { from: { transform: 'translateX(-100%)' }, to: { transform: 'none' } },
+        'drawer-out': { from: { transform: 'none' }, to: { transform: 'translateX(-100%)' } },
         dot: { '0%, 80%, 100%': { opacity: '0.25', transform: 'translateY(0)' }, '40%': { opacity: '1', transform: 'translateY(-3px)' } },
       },
       animation: {
@@ -29,6 +31,8 @@ export default {
         'fade-out': 'fade-out 0.15s ease-in forwards',
         'sheet-up': 'sheet-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)',
         'sheet-down': 'sheet-down 0.2s ease-in forwards',
+        'drawer-in': 'drawer-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'drawer-out': 'drawer-out 0.18s ease-in forwards',
         dot: 'dot 1.2s ease-in-out infinite',
       },
       fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'] },

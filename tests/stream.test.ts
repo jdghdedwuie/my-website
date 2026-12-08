@@ -120,6 +120,14 @@ describe('streamChat', () => {
     expect((err as ChatError).kind).toBe('network');
   });
 
+  it('битый служебный фрагмент пропускается, ответ не теряется', async () => {
+    const r = await withFetch(
+      async () => sse([{ choices: [{ delta: { content: 'a' } }] }, 'not json', { choices: [{ delta: { content: 'b' } }] }, '[DONE]']),
+      () => streamChat(base()),
+    );
+    expect(r.content).toBe('ab');
+  });
+
   it('abort → kind aborted без ретраев', async () => {
     const ctl = new AbortController();
     let calls = 0;

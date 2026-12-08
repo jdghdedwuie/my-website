@@ -9,12 +9,13 @@ import { defineConfig } from 'vitest/config';
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+  "img-src 'self' data: blob: https://*.googleusercontent.com",
   "font-src 'self' data:",
   "media-src 'self' blob: data:",
   "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
+  "frame-src https://accounts.google.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "object-src 'none'",

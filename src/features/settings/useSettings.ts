@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DEFAULT_BACKEND } from '@/lib/config';
 import { db } from '@/db/schema';
 import { ALL_TOOL_NAMES } from '@/core/tools';
 import type { Caps } from '@/providers/capabilities';
@@ -48,7 +49,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxContext: 0,
   reserveForReply: 1024,
   systemPrompt: 'Ты — ролевой партнёр. Оставайся в образе и продолжай историю.',
-  temperature: 0.9,
+  temperature: 0.75,
   defaultPersonaId: '',
   activePresetId: '',
   onboarded: false,
@@ -64,8 +65,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastBackupAt: 0,
   backupAnchorAt: 0,
   presetsSeeded: false,
-  backendUrl: '',
-  gatewayMode: 'off',
+  backendUrl: DEFAULT_BACKEND,
+  gatewayMode: DEFAULT_BACKEND ? 'platform' : 'off',
   gatewayKeyId: '',
   memoryAuto: true,
   memoryEvery: 6,
@@ -85,6 +86,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
     const row = await db.settings.get('app');
     const saved = row?.value as Partial<AppSettings> | undefined;
     const merged = { ...DEFAULT_SETTINGS, ...saved };
+    if (DEFAULT_BACKEND && !merged.backendUrl) merged.backendUrl = DEFAULT_BACKEND; // адрес сервера из сборки подставляется сам
     // Пользователи M1/M2 с уже настроенным ключом онбординг проходить не должны.
     if (saved?.apiKey && saved.onboarded === undefined) merged.onboarded = true;
     set({ settings: merged, loaded: true });

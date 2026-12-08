@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AccountPanel } from '@/features/account/AccountPanel';
 import { AdminPanel } from '@/features/admin/AdminPanel';
+import { AuthGate } from '@/features/auth/AuthGate';
 import { MemoryView } from '@/features/memory/MemoryView';
 import { CharactersView } from '@/features/characters/CharactersView';
 import { ChatView } from '@/features/chat/ChatView';
@@ -27,6 +28,7 @@ import { checkBackupReminder, seedPresets } from './startup';
 export function App() {
   const loaded = useSettings((s) => s.loaded);
   const onboarded = useSettings((s) => s.settings.onboarded);
+  const token = useAccount((s) => s.token);
   const nav = useNav();
   const [ready, setReady] = useState(false);
 
@@ -75,6 +77,13 @@ export function App() {
   }, [nav.view, loaded]);
 
   if (!loaded || !ready) return null;
+  // Вход обязателен: без аккаунта приложение показывает только экран входа.
+  if (!token) return (
+    <>
+      <AuthGate />
+      <Toast />
+    </>
+  );
   return (
     <>
       {nav.view === 'chat' && <ChatView />}

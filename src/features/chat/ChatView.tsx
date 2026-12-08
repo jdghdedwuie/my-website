@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { db } from '@/db/schema';
 import { useNav } from '@/features/nav/useNav';
 import { useToast } from '@/features/nav/useToast';
+import { ModelSwitcher } from '@/features/settings/ModelSwitcher';
 import { useSettings } from '@/features/settings/useSettings';
 import { t, useLang } from '@/i18n';
 import { resizeImage } from '@/lib/image';
@@ -159,17 +160,18 @@ export function ChatView() {
 
   return (
     <div className="flex h-full flex-col bg-ink-950">
-      <header className="z-10 flex items-center gap-3 border-b border-ink-800/70 bg-ink-950/80 px-4 pb-2.5 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur-xl">
-        <Button size="sm" onClick={() => setMenuOpen(true)}>
-          {t('nav.menu')}
-        </Button>
+      <header className="z-10 flex items-center gap-2 border-b border-ink-800/70 bg-ink-950/80 px-4 pb-2.5 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur-xl">
+        <button aria-label="Меню" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-800 text-ink-300 transition hover:bg-ink-700 active:scale-95" onClick={() => setMenuOpen(true)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+        </button>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{chat?.title ?? 'Новый чат'}</div>
           {generating && <div className="truncate text-xs text-tide-500">{statusText(status)}</div>}
         </div>
-        <Button size="sm" onClick={() => setShowSettings(true)}>
-          {t('chat.settings')}
-        </Button>
+        <ModelSwitcher />
+        <button aria-label={t('chat.settings')} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-800 text-ink-300 transition hover:bg-ink-700 active:scale-95" onClick={() => setShowSettings(true)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" /></svg>
+        </button>
       </header>
 
       <div className="relative min-h-0 flex-1">
